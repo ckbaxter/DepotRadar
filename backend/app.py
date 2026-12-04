@@ -36,7 +36,7 @@ ISSUES_FILE         = os.path.join(DATA_DIR, "issues.json")   # Hinweis-Center (
 XETRA_MAP_FILE      = os.path.join(DATA_DIR, "xetra_map.json")   # Nutzer-Cache, Seed siehe XETRA_SEED_FILE
 os.makedirs(DATA_DIR, exist_ok=True)
 
-VERSION           = "2.8.64"   # automatisch aus frontend/changelog.json (scripts/sync-version.py) — nicht von Hand ändern
+VERSION           = "2.8.65"   # automatisch aus frontend/changelog.json (scripts/sync-version.py) — nicht von Hand ändern
 APP_URL           = os.environ.get("APP_URL", "").rstrip("/")
 
 def _h(value):
@@ -1168,6 +1168,12 @@ _STATIC_EUR_FALLBACK = {"USD":0.92,"GBP":1.17,"CHF":1.05,"JPY":0.0062,
 # der aus Docker/EU-Umgebungen nicht zuverlässig automatisierbar ist (getestet: "Invalid Cookie"
 # selbst mit Cookies von finance.yahoo.com bzw. dem funktionierenden chart-Endpoint). Stattdessen
 # Wikipedia-REST-API: kein Auth nötig, stabiler, liefert auf Deutsch (Fallback Englisch).
+# Wikimedia verlangt einen User-Agent, der die Anwendung benennt und eine Kontaktadresse/URL enthält;
+# vorgetäuschte Browser-Kennungen (wie YH) werden bei automatischen Abrufen blockiert bzw. gedrosselt.
+WIKI_HEADERS = {
+    "User-Agent": f"DepotRadar/{VERSION} (https://github.com/ckbaxter/DepotRadar) python-requests/{requests.__version__}",
+    "Accept": "application/json",
+}
 _company_info_cache = {}   # {name: (summary_or_None, timestamp)} — Cache-Key ist der Firmenname
 COMPANY_INFO_TTL     = 24 * 3600  # 24h — Kurzbeschreibungen ändern sich praktisch nie
 
@@ -1263,29 +1269,33 @@ def fetch_company_info(name):
     ("Apple", "Amazon (Unternehmen)", "Nvidia") — ein reiner Präfix-Match schlägt dann fehl,
     Volltextsuche findet den Artikel trotzdem über die Relevanz-Wertung. Disambiguation-Seiten
     (Mehrdeutigkeit) und Firmen ohne Wikipedia-Artikel liefern None — Frontend zeigt dafür
-    einen Hinweistext."""
+    einen Hinweistext. Ergebnisse (auch "kein Artikel") werden 24h gecacht, Abruffehler nicht."""
     cached = _company_info_cache.get(name)
     if cached and (time_mod.time() - cached[1]) < COMPANY_INFO_TTL:
         return cached[0]
     summary = None
+    failed  = False
     for lang in ("de", "en"):
         try:
             search_url = (f"https://{lang}.wikipedia.org/w/api.php?action=query&list=search"
                           f"&srsearch={urlquote(name)}&srlimit=1&format=json")
-            r = requests.get(search_url, headers=YH, timeout=10); r.raise_for_status()
+            r = requests.get(search_url, headers=WIKI_HEADERS, timeout=10); r.raise_for_status()
             hits = r.json().get("query", {}).get("search") or []
             if not hits: continue
             title = hits[0]["title"]
             sum_url = f"https://{lang}.wikipedia.org/api/rest_v1/page/summary/{urlquote(title)}"
-            r2 = requests.get(sum_url, headers=YH, timeout=10); r2.raise_for_status()
+            r2 = requests.get(sum_url, headers=WIKI_HEADERS, timeout=10); r2.raise_for_status()
             j = r2.json()
             if j.get("type") == "disambiguation": continue
             if j.get("extract"):
                 summary = j["extract"]
                 break
         except Exception as e:
-            log.debug(f"Wikipedia-Info für '{name}' ({lang}) nicht abrufbar: {e}")
-    _cache_store(_company_info_cache, name, summary)
+            failed = True
+            log.warning(f"Wikipedia-Info für '{name}' ({lang}) nicht abrufbar: {e}")
+    # Abruffehler nicht cachen — sonst bliebe die Beschreibung nach einer kurzen Störung 24h leer
+    if summary or not failed:
+        _cache_store(_company_info_cache, name, summary)
     return summary
 
 
