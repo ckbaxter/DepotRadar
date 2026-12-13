@@ -118,7 +118,7 @@ release: check-version ## Fehlende Tags setzen und pushen: backend-v<Version> un
 		git push origin "$$T" || { echo "✗ Push von $$T fehlgeschlagen (lokalen Tag entfernen mit: git tag -d $$T)"; exit 1; }; \
 		echo "✓ $$T gepusht"; \
 	done; \
-	echo "Die Images werden in GitHub Actions gebaut."
+	echo "Images und GitHub-Releases werden in GitHub Actions gebaut."
 
 release-backend: PART := backend
 release-backend: IMAGE_NAME := Backend-Image
@@ -146,7 +146,7 @@ release-tag: check-version
 	fi; \
 	git tag "$$TAG" || { echo "✗ git tag fehlgeschlagen"; exit 1; }; \
 	git push origin "$$TAG" || { echo "✗ Push von $$TAG fehlgeschlagen (lokalen Tag entfernen mit: git tag -d $$TAG)"; exit 1; }; \
-	echo "✓ $$TAG gepusht – das $(IMAGE_NAME) wird in GitHub Actions gebaut"
+	echo "✓ $$TAG gepusht – das $(IMAGE_NAME) wird in GitHub Actions gebaut, danach folgt das GitHub-Release"
 
 cleanup: ## Nach dem Merge: main aktualisieren, Branch löschen (make cleanup BRANCH=feature/xyz)
 	@[ -n "$(BRANCH)" ] || { echo "✗ BRANCH fehlt, z. B.: make cleanup BRANCH=feature/makefile"; exit 1; }
