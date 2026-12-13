@@ -1,0 +1,54 @@
+name: GitHub-Release
+
+# Legt zu einem Tag `backend-v<VERSION>` bzw. `frontend-v<VERSION>` ein GitHub-Release an. Der Text
+# kommt aus frontend/changelog.json (scripts/release-notes.py). Aufgerufen von den Workflows
+# „Backend-Image“ und „Web-Image“, sobald das Image veröffentlicht ist. Für ältere Tags manuell
+# startbar (Actions → GitHub-Release → Run workflow, Branch main, Tag eintragen).
+# Ein bereits vorhandenes Release bleibt unverändert.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Vorhandener Tag, z. B. backend-v2.8.65"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Release anlegen
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$TAG" =~ ^(backend|frontend)-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Kein Release-Tag: $TAG"; exit 1; }
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG existiert bereits."
+            exit 0
+          fi
+          PART=${TAG%%-v*}
+          V=${TAG#*-v}
+          REFS=$(git ls-remote --tags --refs origin "refs/tags/$PART-v*")
+          VERSIONS=$( { sed -E "s#.*refs/tags/$PART-v##" <<<"$REFS"; echo "$V"; } | sort -Vu )
+          PREVIOUS=$(awk -v v="$V" '$0 == v {print prev; exit} {prev = $0}' <<<"$VERSIONS")
+          # „Latest“ nur für die neueste Version des Teils, nicht für nachgetragene ältere Releases
+          LATEST=false
+          [ "$(tail -n1 <<<"$VERSIONS")" = "$V" ] && LATEST=true
+          python3 scripts/release-notes.py "$TAG" --previous "$PREVIOUS" > notes.md
+          if [ -n "$PREVIOUS" ]; then
+            printf '\n**Alle Commits:** %s/%s/compare/%s-v%s...%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$PART" "$PREVIOUS" "$TAG" >> notes.md
+          fi
+          NAME=Backend
+          [ "$PART" = "frontend" ] && NAME=Frontend
+          gh release create "$TAG" --verify-tag --title "$NAME v$V" --notes-file notes.md --latest="$LATEST"

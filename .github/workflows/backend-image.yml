@@ -99,3 +99,13 @@ jobs:
             org.opencontainers.image.version=${{ steps.ver.outputs.v }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # GitHub-Release erst, wenn das Image veröffentlicht ist; nur bei Tags (nicht beim Neubau von main).
+  release:
+    needs: image
+    if: github.ref_type == 'tag'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/github-release.yml
+    with:
+      tag: ${{ github.ref_name }}
