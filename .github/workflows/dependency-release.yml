@@ -1,0 +1,85 @@
+name: Abhängigkeits-Release
+
+# Veröffentlicht gemergte Dependabot-Updates: wöchentlich (Montagabend) oder per Knopf
+# (Actions → Abhängigkeits-Release → Run workflow, Branch main). scripts/dependency-release.py
+# prüft, ob sich seit dem letzten Tag nur Abhängigkeiten geändert haben, erhöht die Patch-Version
+# und ergänzt den Changelog. Nach Prüfungen und Starttest folgen Commit auf main, Tags und
+# Image-Build (mit GitHub-Release). Reine Updates der GitHub Actions führen zu keinem Release.
+#
+# Schlägt nur der letzte Schritt fehl, sind die Tags schon gesetzt: dann „Backend-Image“ bzw.
+# „Web-Image“ von Hand auf dem Tag starten.
+on:
+  schedule:
+    - cron: "17 17 * * 1" # montags 17:17 UTC
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Nur anzeigen, was veröffentlicht würde"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  actions: write # startet die Image-Workflows
+
+concurrency:
+  group: dependency-release
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # Historie und Tags für den Vergleich
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.x"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "lts/*"
+
+      - name: Änderungen seit dem letzten Release ermitteln
+        id: dep
+        env:
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: python scripts/dependency-release.py $DRY_RUN
+
+      - name: Versionen übertragen und prüfen
+        if: steps.dep.outputs.backend || steps.dep.outputs.frontend
+        run: |
+          python -m pip install pyflakes
+          python scripts/sync-version.py
+          make check PYTHON=python
+
+      - name: Images bauen und Starttest
+        if: steps.dep.outputs.backend || steps.dep.outputs.frontend
+        run: |
+          docker build --pull -t depotradar-backend:test ./backend
+          docker build --pull -t depotradar-web:test -f nginx/Dockerfile .
+          scripts/smoke-test.sh depotradar-backend:test depotradar-web:test
+
+      - name: Committen, taggen und Image-Build starten
+        if: steps.dep.outputs.backend || steps.dep.outputs.frontend
+        env:
+          BACKEND: ${{ steps.dep.outputs.backend }}
+          FRONTEND: ${{ steps.dep.outputs.frontend }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAGS=()
+          [ -z "$BACKEND" ] || TAGS+=("backend-v$BACKEND")
+          [ -z "$FRONTEND" ] || TAGS+=("frontend-v$FRONTEND")
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Abhängigkeiten aktualisiert: ${TAGS[*]}"
+          for TAG in "${TAGS[@]}"; do git tag "$TAG"; done
+          # --atomic: ist main inzwischen weiter, wird weder Commit noch Tag übernommen.
+          git push --atomic origin HEAD:main "${TAGS[@]}"
+
+          # Mit GITHUB_TOKEN gepushte Tags lösen keine Workflows aus, ein expliziter Start schon.
+          [ -z "$BACKEND" ] || gh workflow run backend-image.yml --ref "backend-v$BACKEND"
+          [ -z "$FRONTEND" ] || gh workflow run web-image.yml --ref "frontend-v$FRONTEND"
