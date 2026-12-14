@@ -73,6 +73,10 @@ jobs:
       - name: nginx -t
         run: docker run --rm --add-host backend:127.0.0.1 depotradar-web:test nginx -t
 
+      # Beide Container starten und /api/ping abfragen, damit auch Dependabot-PRs nicht nur gebaut werden.
+      - name: Starttest
+        run: scripts/smoke-test.sh depotradar-backend:test depotradar-web:test
+
       # Das Seed-File muss im Backend-Image liegen und gültiges JSON sein.
       - name: XETRA-Seed im Backend-Image prüfen
         run: docker run --rm depotradar-backend:test python -c "import json; m = json.load(open('/app/xetra_seed.json', encoding='utf-8')); assert len(m) > 1; print(len(m), 'Einträge')"
