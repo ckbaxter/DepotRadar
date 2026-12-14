@@ -36,7 +36,7 @@ ISSUES_FILE         = os.path.join(DATA_DIR, "issues.json")   # Hinweis-Center (
 XETRA_MAP_FILE      = os.path.join(DATA_DIR, "xetra_map.json")   # Nutzer-Cache, Seed siehe XETRA_SEED_FILE
 os.makedirs(DATA_DIR, exist_ok=True)
 
-VERSION           = "2.8.65"   # automatisch aus frontend/changelog.json (scripts/sync-version.py) — nicht von Hand ändern
+VERSION           = "2.8.66"   # automatisch aus frontend/changelog.json (scripts/sync-version.py) — nicht von Hand ändern
 APP_URL           = os.environ.get("APP_URL", "").rstrip("/")
 
 def _h(value):
