@@ -6,8 +6,9 @@ name: Abhängigkeits-Release
 # und ergänzt den Changelog. Nach Prüfungen und Starttest folgen Commit auf main, Tags und
 # Image-Build (mit GitHub-Release). Reine Updates der GitHub Actions führen zu keinem Release.
 #
-# Schlägt nur der letzte Schritt fehl, sind die Tags schon gesetzt: dann „Backend-Image“ bzw.
-# „Web-Image“ von Hand auf dem Tag starten.
+# Zwei Jobs: Die neuen Pakete laufen nur im Job „check“, der nichts schreiben darf.
+#
+# Schlägt danach der Lauf „Backend-Image“ bzw. „Web-Image“ fehl, ist der Tag schon gesetzt: dort „Re-run failed jobs“.
 on:
   schedule:
     - cron: "17 17 * * 1" # montags 17:17 UTC
@@ -19,26 +20,30 @@ on:
         default: false
 
 permissions:
-  contents: write
-  actions: write # startet die Image-Workflows
+  contents: read
 
 concurrency:
   group: dependency-release
 
 jobs:
-  release:
+  check:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.dep.outputs.backend }}
+      frontend: ${{ steps.dep.outputs.frontend }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0 # Historie und Tags für den Vergleich
+          persist-credentials: false
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.x"
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "lts/*"
 
@@ -62,13 +67,34 @@ jobs:
           docker build --pull -t depotradar-web:test -f nginx/Dockerfile .
           scripts/smoke-test.sh depotradar-backend:test depotradar-web:test
 
+  publish:
+    needs: check
+    if: needs.check.outputs.backend || needs.check.outputs.frontend
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write # startet die Image-Workflows
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }} # genau der geprüfte Stand
+          fetch-depth: 0
+
+      - name: Versionen und Changelog schreiben
+        id: dep
+        run: |
+          python3 scripts/dependency-release.py
+          python3 scripts/sync-version.py
+
       - name: Committen, taggen und Image-Build starten
-        if: steps.dep.outputs.backend || steps.dep.outputs.frontend
         env:
-          BACKEND: ${{ steps.dep.outputs.backend }}
-          FRONTEND: ${{ steps.dep.outputs.frontend }}
+          BACKEND: ${{ needs.check.outputs.backend }}
+          FRONTEND: ${{ needs.check.outputs.frontend }}
+          WRITTEN: ${{ steps.dep.outputs.backend }}/${{ steps.dep.outputs.frontend }}
           GH_TOKEN: ${{ github.token }}
         run: |
+          [ "$WRITTEN" = "$BACKEND/$FRONTEND" ] || { echo "::error::Versionen ($WRITTEN) passen nicht zu den geprüften ($BACKEND/$FRONTEND)"; exit 1; }
+
           TAGS=()
           [ -z "$BACKEND" ] || TAGS+=("backend-v$BACKEND")
           [ -z "$FRONTEND" ] || TAGS+=("frontend-v$FRONTEND")
