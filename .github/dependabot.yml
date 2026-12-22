@@ -1,51 +1,58 @@
+# Dependabot prüft wöchentlich auf neue Versionen und öffnet bei Bedarf Pull Requests.
+# Gemergte Updates veröffentlicht dependency-release.yml (Backend und Web-Image).
+# Neue Versionen werden erst nach 7 Tagen vorgeschlagen, Sicherheitsupdates sofort.
 version: 2
+
 updates:
-  # Python/pip Abhängigkeiten
-  # Minor- und Patch-Updates kommen gebündelt in einem PR, Major-Updates einzeln.
-  # Cooldown: neue Releases werden erst nach 7 Tagen vorgeschlagen (Security-Updates sind davon ausgenommen).
-  - package-ecosystem: pip
-    directory: /backend
+  # Python-Abhängigkeiten des Backends (backend/requirements.txt)
+  - package-ecosystem: "pip"
+    directory: "/backend"
     schedule:
-      interval: weekly
-      day: monday
-      time: "08:00"
-      timezone: Europe/Berlin
+      interval: "weekly"
+      day: "monday"
     cooldown:
       default-days: 7
+    commit-message:
+      prefix: "deps"
     groups:
+      # Minor- und Patch-Updates in einem Pull Request, Major-Updates einzeln
       python-minor-patch:
-        patterns:
-          - "*"
-        update-types:
-          - minor
-          - patch
+        update-types: ["minor", "patch"]
 
-  # Docker Base Image
-  # Die Python-Version der CI (.github/workflows/backend-image.yml) wird aus dem Dockerfile
-  # gelesen — bei einem Bump des Base Images ist dort nichts mitzuziehen.
-  - package-ecosystem: docker
-    directory: /backend
+  # Basis-Image des Backends (backend/Dockerfile). Die CI liest ihre Python-Version daraus, dort ist nichts mitzuziehen.
+  # Ausdrücklich ohne Wartezeit (ohne Angabe gelten 3 Tage): Das Tag wird laufend neu gebaut und gilt sonst fast
+  # immer als zu neu.
+  - package-ecosystem: "docker"
+    directory: "/backend"
     schedule:
-      interval: monthly
-      timezone: Europe/Berlin
+      interval: "weekly"
+      day: "monday"
+    cooldown:
+      default-days: 0
+    commit-message:
+      prefix: "deps"
 
-  # Docker Base Image des Web-Images (nginx/Dockerfile)
-  - package-ecosystem: docker
-    directory: /nginx
+  # Basis-Image des Web-Images (nginx/Dockerfile), ebenfalls ohne Wartezeit
+  - package-ecosystem: "docker"
+    directory: "/nginx"
     schedule:
-      interval: monthly
-      timezone: Europe/Berlin
+      interval: "weekly"
+      day: "monday"
+    cooldown:
+      default-days: 0
+    commit-message:
+      prefix: "deps"
 
-  # GitHub Actions (Workflows in .github/workflows/)
-  # Alle Action-Updates (u. a. die vier docker/*-Actions) kommen gebündelt in einem PR.
-  - package-ecosystem: github-actions
-    directory: /
+  # Actions im Workflow (.github/workflows/)
+  - package-ecosystem: "github-actions"
+    directory: "/"
     schedule:
-      interval: monthly
-      timezone: Europe/Berlin
+      interval: "weekly"
+      day: "monday"
     cooldown:
       default-days: 7
+    commit-message:
+      prefix: "ci"
     groups:
-      actions:
-        patterns:
-          - "*"
+      github-actions:
+        patterns: ["*"]
